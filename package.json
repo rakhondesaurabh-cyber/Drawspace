@@ -1,0 +1,25 @@
+{
+  "name": "drawspace",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n web,collab -c cyan,magenta \"npm --workspace=apps/web run dev\" \"npm --workspace=apps/collab run dev\"",
+    "dev:web": "npm --workspace=apps/web run dev",
+    "dev:collab": "npm --workspace=apps/collab run dev",
+    "build": "npm --workspace=packages/shared run build && npm --workspace=apps/collab run build && npm --workspace=apps/web run build",
+    "typecheck": "npm --workspace=packages/shared run typecheck && npm --workspace=apps/collab run typecheck && npm --workspace=apps/web run typecheck",
+    "lint": "npm --workspace=apps/web run lint",
+    "test": "vitest run",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.52.0",
+    "concurrently": "^9.1.2",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.2"
+  }
+}

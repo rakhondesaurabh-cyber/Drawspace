@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: drawspace-collab
+    runtime: node
+    plan: free
+    autoDeploy: true
+    buildCommand: npm ci && npm --workspace=packages/shared run build && npm --workspace=apps/collab run build
+    startCommand: npm --workspace=apps/collab run start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: COLLAB_TOKEN_SECRET
+        sync: false
+      - key: COLLAB_ADMIN_SECRET
+        sync: false
