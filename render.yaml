@@ -4,8 +4,8 @@ services:
     runtime: node
     plan: free
     autoDeploy: true
-    buildCommand: npm ci && npm --workspace=packages/shared run build && npm --workspace=apps/collab run build
-    startCommand: npm --workspace=apps/collab run start
+    buildCommand: npm ci --include=dev && npm --workspace=@drawspace/shared run build && npm --workspace=@drawspace/collab run build
+    startCommand: npm --workspace=@drawspace/collab run start
     healthCheckPath: /health
     envVars:
       - key: NODE_ENV
