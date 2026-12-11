@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   canModerateChat,
+  isSafeMediaUrl,
   type ChatMessageDTO,
   type RoomRole,
 } from "@drawspace/shared";
@@ -349,7 +350,7 @@ export function ChatPanel({
                             {msg.content}
                           </p>
                         )}
-                        {msg.mediaUrl && (
+                        {msg.mediaUrl && isSafeMediaUrl(msg.mediaUrl) && (
                           <div className="mt-1.5 overflow-hidden rounded-lg border border-white/10 bg-slate-950/60">
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img

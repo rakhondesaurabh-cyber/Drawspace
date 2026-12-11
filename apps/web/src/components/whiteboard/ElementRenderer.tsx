@@ -12,18 +12,25 @@ import {
   RegularPolygon,
   Text,
 } from "react-konva";
-import type { BoardElement, FillStyle, MediaElement, RasterPatchElement } from "@drawspace/shared";
+import {
+  isSafeMediaUrl,
+  type BoardElement,
+  type FillStyle,
+  type MediaElement,
+  type RasterPatchElement,
+} from "@drawspace/shared";
 
 const loadedImageCache = new Map<string, HTMLImageElement>();
 
 function useCanvasImage(src: string): HTMLImageElement | null {
-  const cached = loadedImageCache.get(src) ?? null;
+  const safe = isSafeMediaUrl(src);
+  const cached = safe ? (loadedImageCache.get(src) ?? null) : null;
   const [loaded, setLoaded] = useState<{ src: string; img: HTMLImageElement } | null>(
     null
   );
 
   useEffect(() => {
-    if (loadedImageCache.has(src)) return;
+    if (!safe || loadedImageCache.has(src)) return;
 
     let cancelled = false;
     const img = new window.Image();
@@ -45,8 +52,9 @@ function useCanvasImage(src: string): HTMLImageElement | null {
     return () => {
       cancelled = true;
     };
-  }, [src]);
+  }, [src, safe]);
 
+  if (!safe) return null;
   if (cached) return cached;
   if (loaded?.src === src) return loaded.img;
   return null;

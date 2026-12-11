@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isValidUuid } from "@drawspace/shared";
 import { createClient, isSupabaseServerConfigured } from "@/lib/supabase/server";
 
 export async function POST(
@@ -10,6 +11,9 @@ export async function POST(
   }
 
   const { roomId } = await context.params;
+  if (!isValidUuid(roomId)) {
+    return NextResponse.json({ error: "Invalid roomId" }, { status: 400 });
+  }
   const supabase = await createClient();
   if (!supabase) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 

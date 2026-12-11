@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
-import { toggleReactionSchema } from "@drawspace/shared";
+import { isValidUuid, toggleReactionSchema } from "@drawspace/shared";
 import { createClient, isSupabaseServerConfigured } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getServerProfile } from "@/lib/auth-server";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 export async function POST(
   request: Request,
@@ -13,8 +14,17 @@ export async function POST(
   }
 
   const { roomId } = await context.params;
+  if (!isValidUuid(roomId)) {
+    return NextResponse.json({ error: "Invalid roomId" }, { status: 400 });
+  }
+
   const profile = await getServerProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const rl = await checkRateLimit(`reaction:${roomId}:${profile.id}`, 30, 10_000);
+  if (!rl.allowed) {
+    return NextResponse.json({ error: "Too many reaction requests" }, { status: 429 });
+  }
 
   const body = await request.json().catch(() => null);
   const parsed = toggleReactionSchema.safeParse(body);
@@ -27,7 +37,13 @@ export async function POST(
   const db = admin ?? supabase;
   if (!db) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
 
-  const [{ data: member }, { data: msg }] = await Promise.all([
+  const [{ data: ban }, { data: member }, { data: msg }] = await Promise.all([
+    db
+      .from("room_bans")
+      .select("id")
+      .eq("room_id", roomId)
+      .eq("user_id", profile.id)
+      .maybeSingle(),
     db
       .from("room_members")
       .select("role")
@@ -42,7 +58,7 @@ export async function POST(
       .maybeSingle(),
   ]);
 
-  if (!member || !msg) {
+  if (ban || !member || !msg) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

@@ -2,12 +2,14 @@ import { NextResponse } from "next/server";
 import {
   canKickOrBanTarget,
   canPromoteModerators,
+  isValidUuid,
   moderationActionSchema,
   type RoomRole,
 } from "@drawspace/shared";
 import { createClient, isSupabaseServerConfigured } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { notifyCollabRoomControl } from "@/lib/collab-admin";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 export async function POST(
   request: Request,
@@ -18,6 +20,9 @@ export async function POST(
   }
 
   const { roomId } = await context.params;
+  if (!isValidUuid(roomId)) {
+    return NextResponse.json({ error: "Invalid roomId" }, { status: 400 });
+  }
   const supabase = await createClient();
   if (!supabase) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -25,6 +30,11 @@ export async function POST(
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const rl = await checkRateLimit(`mod:${roomId}:${user.id}`, 30, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json({ error: "Too many moderation requests" }, { status: 429 });
+  }
 
   const body = await request.json().catch(() => null);
   const parsed = moderationActionSchema.safeParse(body);
@@ -38,14 +48,22 @@ export async function POST(
   const admin = createAdminClient();
   const db = admin ?? supabase;
 
-  const { data: actorMember } = await db
-    .from("room_members")
-    .select("role")
-    .eq("room_id", roomId)
-    .eq("user_id", user.id)
-    .maybeSingle();
+  const [{ data: actorBan }, { data: actorMember }] = await Promise.all([
+    db
+      .from("room_bans")
+      .select("id")
+      .eq("room_id", roomId)
+      .eq("user_id", user.id)
+      .maybeSingle(),
+    db
+      .from("room_members")
+      .select("role")
+      .eq("room_id", roomId)
+      .eq("user_id", user.id)
+      .maybeSingle(),
+  ]);
 
-  if (!actorMember) {
+  if (actorBan || !actorMember) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

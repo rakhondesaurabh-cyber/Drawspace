@@ -1,5 +1,9 @@
-import type { BoardElement, FillStyle } from "@drawspace/shared";
+import { isSafeMediaUrl, type BoardElement, type FillStyle } from "@drawspace/shared";
 import { computeBoardBounds } from "@/lib/board/geometry";
+
+function num(value: number, fallback = 0): number {
+  return Number.isFinite(value) ? value : fallback;
+}
 
 function escapeXml(str: string): string {
   return str
@@ -51,18 +55,22 @@ export function exportBoardToSvg(
   };
 
   for (const el of sorted) {
-    const tx = el.x + ox;
-    const ty = el.y + oy;
-    const transform = `translate(${tx}, ${ty}) rotate(${el.rotation}) scale(${el.scaleX}, ${el.scaleY})`;
+    const tx = num(el.x) + ox;
+    const ty = num(el.y) + oy;
+    const rot = num(el.rotation);
+    const sx = num(el.scaleX, 1);
+    const sy = num(el.scaleY, 1);
+    const opacity = Math.max(0, Math.min(1, num(el.opacity, 1)));
+    const transform = `translate(${tx}, ${ty}) rotate(${rot}) scale(${sx}, ${sy})`;
 
     if (el.type === "stroke") {
       if (el.points.length < 2) continue;
-      let d = `M ${el.points[0]} ${el.points[1]}`;
+      let d = `M ${num(el.points[0]!)} ${num(el.points[1]!)}`;
       for (let i = 2; i < el.points.length; i += 2) {
-        d += ` L ${el.points[i]} ${el.points[i + 1]}`;
+        d += ` L ${num(el.points[i]!)} ${num(el.points[i + 1]!)}`;
       }
       body.push(
-        `<path d="${d}" fill="none" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" stroke-linecap="round" stroke-linejoin="round" opacity="${el.opacity}" transform="${transform}" />`
+        `<path d="${d}" fill="none" stroke="${escapeXml(el.stroke)}" stroke-width="${num(el.strokeWidth, 2)}" stroke-linecap="round" stroke-linejoin="round" opacity="${opacity}" transform="${transform}" />`
       );
     } else if (el.type === "connector") {
       const [x1, y1, x2, y2] = el.points;
@@ -74,34 +82,37 @@ export function exportBoardToSvg(
           `</marker>`
         );
         body.push(
-          `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" stroke-linecap="round" marker-end="url(#${markerId})" opacity="${el.opacity}" transform="${transform}" />`
+          `<line x1="${num(x1)}" y1="${num(y1)}" x2="${num(x2)}" y2="${num(y2)}" stroke="${escapeXml(el.stroke)}" stroke-width="${num(el.strokeWidth, 2)}" stroke-linecap="round" marker-end="url(#${markerId})" opacity="${opacity}" transform="${transform}" />`
         );
       } else {
         body.push(
-          `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" stroke-linecap="round" opacity="${el.opacity}" transform="${transform}" />`
+          `<line x1="${num(x1)}" y1="${num(y1)}" x2="${num(x2)}" y2="${num(y2)}" stroke="${escapeXml(el.stroke)}" stroke-width="${num(el.strokeWidth, 2)}" stroke-linecap="round" opacity="${opacity}" transform="${transform}" />`
         );
       }
     } else if (el.type === "shape") {
       const fillAttr = resolveFillAttr(el.fill, el.id);
+      const w = Math.max(1, num(el.width, 1));
+      const h = Math.max(1, num(el.height, 1));
+      const sw = num(el.strokeWidth, 2);
       if (el.shapeKind === "rect" || el.shapeKind === "roundedRect") {
-        const rx = el.shapeKind === "roundedRect" ? el.cornerRadius ?? 18 : 0;
+        const rx = el.shapeKind === "roundedRect" ? num(el.cornerRadius ?? 18, 18) : 0;
         body.push(
-          `<rect x="0" y="0" width="${el.width}" height="${el.height}" rx="${rx}" fill="${fillAttr}" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" opacity="${el.opacity}" transform="${transform}" />`
+          `<rect x="0" y="0" width="${w}" height="${h}" rx="${rx}" fill="${fillAttr}" stroke="${escapeXml(el.stroke)}" stroke-width="${sw}" opacity="${opacity}" transform="${transform}" />`
         );
       } else if (el.shapeKind === "circle") {
-        const r = Math.max(8, Math.min(el.width, el.height) / 2);
+        const r = Math.max(8, Math.min(w, h) / 2);
         body.push(
-          `<circle cx="${r}" cy="${r}" r="${r}" fill="${fillAttr}" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" opacity="${el.opacity}" transform="${transform}" />`
+          `<circle cx="${r}" cy="${r}" r="${r}" fill="${fillAttr}" stroke="${escapeXml(el.stroke)}" stroke-width="${sw}" opacity="${opacity}" transform="${transform}" />`
         );
       } else if (el.shapeKind === "ellipse") {
-        const rx = Math.max(8, el.width / 2);
-        const ry = Math.max(8, el.height / 2);
+        const rx = Math.max(8, w / 2);
+        const ry = Math.max(8, h / 2);
         body.push(
-          `<ellipse cx="${rx}" cy="${ry}" rx="${rx}" ry="${ry}" fill="${fillAttr}" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" opacity="${el.opacity}" transform="${transform}" />`
+          `<ellipse cx="${rx}" cy="${ry}" rx="${rx}" ry="${ry}" fill="${fillAttr}" stroke="${escapeXml(el.stroke)}" stroke-width="${sw}" opacity="${opacity}" transform="${transform}" />`
         );
       } else {
-        const r = Math.max(12, Math.min(el.width, el.height) / 2);
-        const sides = el.shapeKind === "triangle" ? 3 : el.sides ?? 6;
+        const r = Math.max(12, Math.min(w, h) / 2);
+        const sides = el.shapeKind === "triangle" ? 3 : Math.max(3, Math.min(16, num(el.sides ?? 6, 6)));
         const pts: string[] = [];
         for (let i = 0; i < sides; i += 1) {
           const angle = (i * 2 * Math.PI) / sides - Math.PI / 2;
@@ -110,21 +121,22 @@ export function exportBoardToSvg(
           );
         }
         body.push(
-          `<polygon points="${pts.join(" ")}" fill="${fillAttr}" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" opacity="${el.opacity}" transform="${transform}" />`
+          `<polygon points="${pts.join(" ")}" fill="${fillAttr}" stroke="${escapeXml(el.stroke)}" stroke-width="${sw}" opacity="${opacity}" transform="${transform}" />`
         );
       }
     } else if (el.type === "text") {
       const weight = el.fontStyle.includes("bold") ? "bold" : "normal";
       const style = el.fontStyle.includes("italic") ? "italic" : "normal";
+      const fs = Math.max(6, num(el.fontSize, 20));
       const lines = el.text.split("\n");
       const tspans = lines
         .map(
           (line, idx) =>
-            `<tspan x="0" dy="${idx === 0 ? el.fontSize : el.fontSize * 1.25}">${escapeXml(line)}</tspan>`
+            `<tspan x="0" dy="${idx === 0 ? fs : fs * 1.25}">${escapeXml(line)}</tspan>`
         )
         .join("");
       body.push(
-        `<text x="0" y="0" font-family="${escapeXml(el.fontFamily)}" font-size="${el.fontSize}" font-weight="${weight}" font-style="${style}" fill="${escapeXml(el.fill)}" opacity="${el.opacity}" transform="${transform}">${tspans}</text>`
+        `<text x="0" y="0" font-family="${escapeXml(el.fontFamily)}" font-size="${fs}" font-weight="${weight}" font-style="${style}" fill="${escapeXml(el.fill)}" opacity="${opacity}" transform="${transform}">${tspans}</text>`
       );
     } else if (
       el.type === "image" ||
@@ -132,8 +144,9 @@ export function exportBoardToSvg(
       el.type === "gif" ||
       el.type === "rasterFill"
     ) {
+      if (!isSafeMediaUrl(el.src)) continue;
       body.push(
-        `<image href="${escapeXml(el.src)}" x="0" y="0" width="${el.width}" height="${el.height}" opacity="${el.opacity}" transform="${transform}" />`
+        `<image href="${escapeXml(el.src)}" x="0" y="0" width="${Math.max(1, num(el.width, 1))}" height="${Math.max(1, num(el.height, 1))}" opacity="${opacity}" transform="${transform}" />`
       );
     }
   }

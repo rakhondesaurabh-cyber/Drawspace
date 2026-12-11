@@ -1,9 +1,20 @@
 import http from "node:http";
+import { timingSafeEqual } from "node:crypto";
 import type { Server } from "@hocuspocus/server";
 import * as Y from "yjs";
 import { z } from "zod";
 import { invalidateCollabRoomCache } from "./auth.js";
 import { decodePostgresBytea } from "./persistence.js";
+
+const MAX_CONTROL_BODY_BYTES = 8 * 1024 * 1024; // 8MB max for snapshot restore payloads
+
+function secretsEqual(provided: string | string[] | undefined, expected: string): boolean {
+  if (typeof provided !== "string") return false;
+  const a = Buffer.from(provided, "utf-8");
+  const b = Buffer.from(expected, "utf-8");
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
 
 const controlPayloadSchema = z.discriminatedUnion("action", [
   z.object({
@@ -34,7 +45,16 @@ function getAdminSecret(): string {
 function readRequestBody(req: http.IncomingMessage): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
-    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    let total = 0;
+    req.on("data", (chunk: Buffer) => {
+      total += chunk.length;
+      if (total > MAX_CONTROL_BODY_BYTES) {
+        req.destroy();
+        reject(new Error("Payload too large"));
+        return;
+      }
+      chunks.push(chunk);
+    });
     req.on("end", () => resolve(Buffer.concat(chunks)));
     req.on("error", reject);
   });
@@ -64,8 +84,7 @@ export async function handleControlHttpRequest(
   }
 
   const expectedSecret = getAdminSecret();
-  const providedSecret = req.headers["x-collab-admin-secret"];
-  if (providedSecret !== expectedSecret) {
+  if (!secretsEqual(req.headers["x-collab-admin-secret"], expectedSecret)) {
     res.writeHead(401, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ error: "Unauthorized" }));
     return true;

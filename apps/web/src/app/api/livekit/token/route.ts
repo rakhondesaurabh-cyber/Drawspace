@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isValidUuid } from "@drawspace/shared";
 import { AccessToken } from "livekit-server-sdk";
 import { createClient, isSupabaseServerConfigured } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -39,8 +40,8 @@ export async function POST(request: Request) {
 
   const body = (await request.json().catch(() => null)) as { roomId?: string } | null;
   const roomId = body?.roomId?.trim();
-  if (!roomId) {
-    return NextResponse.json({ error: "roomId is required" }, { status: 400 });
+  if (!roomId || !isValidUuid(roomId)) {
+    return NextResponse.json({ error: "Valid roomId is required" }, { status: 400 });
   }
 
   const supabase = await createClient();

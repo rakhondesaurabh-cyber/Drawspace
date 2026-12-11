@@ -3,6 +3,60 @@ import { z } from "zod";
 export const USERNAME_REGEX = /^[a-zA-Z0-9_.-]{3,24}$/;
 export const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/;
 export const ROOM_CODE_REGEX = /^[A-Z0-9]{6,12}$/;
+export const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isValidUuid(value: string): boolean {
+  return UUID_REGEX.test(value.trim());
+}
+
+/**
+ * Validates that a media URL points to a safe relative app asset, HTTPS origin,
+ * or non-SVG raster data URI (blocking javascript:, file:, data:text/html, data:image/svg+xml).
+ */
+export function isSafeMediaUrl(raw: string): boolean {
+  const url = raw.trim();
+  if (!url) return false;
+  if (url.startsWith("/") && !url.startsWith("//")) {
+    return true;
+  }
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(url)) {
+    return true;
+  }
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === "https:") return true;
+    if (
+      parsed.protocol === "http:" &&
+      (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function isSafeAvatarUrl(raw: string): boolean {
+  const value = raw.trim();
+  if (!value) return false;
+  if (/^preset:[a-zA-Z0-9_-]{1,32}$/.test(value)) {
+    return true;
+  }
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+export const safeAvatarSchema = z
+  .string()
+  .trim()
+  .max(300)
+  .refine((v) => isSafeAvatarUrl(v), "Invalid avatar URL");
 
 export const usernameSchema = z
   .string()
@@ -16,7 +70,7 @@ export const usernameSchema = z
 
 export const guestLoginSchema = z.object({
   username: usernameSchema,
-  avatarUrl: z.string().trim().max(300).optional(),
+  avatarUrl: safeAvatarSchema.optional(),
 });
 
 export const registerSchema = z.object({
@@ -26,7 +80,7 @@ export const registerSchema = z.object({
     .min(8, "Password must be at least 8 characters")
     .max(128, "Password is too long"),
   username: usernameSchema,
-  avatarUrl: z.string().trim().max(300).optional(),
+  avatarUrl: safeAvatarSchema.optional(),
 });
 
 export const createRoomSchema = z.object({
@@ -91,7 +145,13 @@ export const sendChatMessageSchema = z
   .object({
     messageType: z.enum(["text", "gif", "sticker"]),
     content: z.string().trim().max(1000).default(""),
-    mediaUrl: z.string().trim().url().max(500).nullable().optional(),
+    mediaUrl: z
+      .string()
+      .trim()
+      .max(500)
+      .refine((v) => isSafeMediaUrl(v), "Invalid or unsafe media URL")
+      .nullable()
+      .optional(),
   })
   .refine(
     (val) => {

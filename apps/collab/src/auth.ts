@@ -1,6 +1,6 @@
 import { jwtVerify } from "jose";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { canDrawOnBoard, type RoomRole } from "@drawspace/shared";
+import { canDrawOnBoard, isValidUuid, type RoomRole } from "@drawspace/shared";
 
 export interface VerifiedCollabUser {
   id: string;
@@ -72,7 +72,7 @@ export async function authenticateCollabConnection(
 
   const roomId = String(payload.roomId ?? "");
   const expectedDocName = `room:${roomId}`;
-  if (!roomId || documentName !== expectedDocName) {
+  if (!roomId || documentName !== expectedDocName || (supabase && !isValidUuid(roomId))) {
     throw new Error("Forbidden: token does not match target room");
   }
 

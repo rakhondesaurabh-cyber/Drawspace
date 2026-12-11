@@ -9,6 +9,9 @@ import {
   createRoomCode,
   createRoomSchema,
   guestLoginSchema,
+  isSafeAvatarUrl,
+  isSafeMediaUrl,
+  isValidUuid,
   joinRoomSchema,
   sendChatMessageSchema,
   usernameSchema,
@@ -67,6 +70,38 @@ describe("DRAWSPACE Zod schemas", () => {
   it("generates unambiguous 8-char room codes", () => {
     const code = createRoomCode();
     expect(code).toMatch(/^[A-Z0-9]{8}$/);
+  });
+
+  it("blocks unsafe media and avatar URL schemes while allowing safe assets", () => {
+    expect(isSafeMediaUrl("/stickers/rocket.svg")).toBe(true);
+    expect(isSafeMediaUrl("https://media.giphy.com/media/1/giphy.gif")).toBe(true);
+    expect(isSafeMediaUrl("data:image/png;base64,AAAA")).toBe(true);
+
+    expect(isSafeMediaUrl("javascript:alert(1)")).toBe(false);
+    expect(isSafeMediaUrl("data:image/svg+xml;base64,PHN2Zz4=")).toBe(false);
+    expect(isSafeMediaUrl("data:text/html,<script>alert(1)</script>")).toBe(false);
+    expect(isSafeMediaUrl("//evil.example/payload.png")).toBe(false);
+
+    expect(
+      sendChatMessageSchema.safeParse({
+        messageType: "gif",
+        content: "",
+        mediaUrl: "javascript:alert(1)",
+      }).success
+    ).toBe(false);
+
+    expect(isSafeAvatarUrl("preset:cyber-fox")).toBe(true);
+    expect(isSafeAvatarUrl("https://example.com/avatar.png")).toBe(true);
+    expect(isSafeAvatarUrl("javascript:alert(1)")).toBe(false);
+    expect(
+      guestLoginSchema.safeParse({
+        username: "SafeUser",
+        avatarUrl: "javascript:alert(1)",
+      }).success
+    ).toBe(false);
+
+    expect(isValidUuid("550e8400-e29b-41d4-a716-446655440000")).toBe(true);
+    expect(isValidUuid("not-a-uuid")).toBe(false);
   });
 });
 

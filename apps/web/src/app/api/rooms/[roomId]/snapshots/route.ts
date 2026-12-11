@@ -1,15 +1,18 @@
 import { NextResponse } from "next/server";
-import { canClearBoard, type RoomRole } from "@drawspace/shared";
+import { canClearBoard, isValidUuid, type RoomRole } from "@drawspace/shared";
 import { z } from "zod";
 import { createClient, isSupabaseServerConfigured } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getServerProfile } from "@/lib/auth-server";
 import { notifyCollabRoomControl } from "@/lib/collab-admin";
+import { checkRateLimit } from "@/lib/rate-limit";
+
+const MAX_SNAPSHOT_BASE64_LEN = 10 * 1024 * 1024; // ~7.5MB binary
 
 const snapshotActionSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("checkpoint"),
-    documentStateBase64: z.string().min(4),
+    documentStateBase64: z.string().min(4).max(MAX_SNAPSHOT_BASE64_LEN),
   }),
   z.object({
     action: z.literal("restore"),
@@ -26,6 +29,9 @@ export async function GET(
   }
 
   const { roomId } = await context.params;
+  if (!isValidUuid(roomId)) {
+    return NextResponse.json({ error: "Invalid roomId" }, { status: 400 });
+  }
   const profile = await getServerProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -34,14 +40,22 @@ export async function GET(
   const db = admin ?? supabase;
   if (!db) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
 
-  const { data: member } = await db
-    .from("room_members")
-    .select("role")
-    .eq("room_id", roomId)
-    .eq("user_id", profile.id)
-    .maybeSingle();
+  const [{ data: ban }, { data: member }] = await Promise.all([
+    db
+      .from("room_bans")
+      .select("id")
+      .eq("room_id", roomId)
+      .eq("user_id", profile.id)
+      .maybeSingle(),
+    db
+      .from("room_members")
+      .select("role")
+      .eq("room_id", roomId)
+      .eq("user_id", profile.id)
+      .maybeSingle(),
+  ]);
 
-  if (!member) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (ban || !member) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   const { data: snapshots, error } = await db
     .from("board_snapshots")
@@ -64,8 +78,16 @@ export async function POST(
   }
 
   const { roomId } = await context.params;
+  if (!isValidUuid(roomId)) {
+    return NextResponse.json({ error: "Invalid roomId" }, { status: 400 });
+  }
   const profile = await getServerProfile();
   if (!profile) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const rl = await checkRateLimit(`snapshot:${roomId}:${profile.id}`, 12, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json({ error: "Too many snapshot operations" }, { status: 429 });
+  }
 
   const body = await request.json().catch(() => null);
   const parsed = snapshotActionSchema.safeParse(body);
@@ -78,14 +100,22 @@ export async function POST(
   const db = admin ?? supabase;
   if (!db) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
 
-  const { data: member } = await db
-    .from("room_members")
-    .select("role")
-    .eq("room_id", roomId)
-    .eq("user_id", profile.id)
-    .maybeSingle();
+  const [{ data: ban }, { data: member }] = await Promise.all([
+    db
+      .from("room_bans")
+      .select("id")
+      .eq("room_id", roomId)
+      .eq("user_id", profile.id)
+      .maybeSingle(),
+    db
+      .from("room_members")
+      .select("role")
+      .eq("room_id", roomId)
+      .eq("user_id", profile.id)
+      .maybeSingle(),
+  ]);
 
-  if (!member || !canClearBoard(member.role as RoomRole)) {
+  if (ban || !member || !canClearBoard(member.role as RoomRole)) {
     return NextResponse.json(
       { error: "Only owners and moderators can manage snapshots." },
       { status: 403 }

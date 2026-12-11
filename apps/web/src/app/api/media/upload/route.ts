@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
 import { nanoid } from "nanoid";
-import { ALLOWED_IMAGE_MIME_TYPES, MAX_UPLOAD_BYTES } from "@drawspace/shared";
+import {
+  ALLOWED_IMAGE_MIME_TYPES,
+  MAX_UPLOAD_BYTES,
+  canDrawOnBoard,
+  isValidUuid,
+  type RoomRole,
+} from "@drawspace/shared";
 import { createClient, isSupabaseServerConfigured } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getServerProfile } from "@/lib/auth-server";
@@ -65,9 +71,9 @@ export async function POST(request: Request) {
   const file = formData?.get("file");
   const roomId = String(formData?.get("roomId") ?? "").trim();
 
-  if (!(file instanceof File) || !roomId) {
+  if (!(file instanceof File) || !roomId || !isValidUuid(roomId)) {
     return NextResponse.json(
-      { error: "file and roomId are required" },
+      { error: "Valid file and roomId are required" },
       { status: 400 }
     );
   }
@@ -104,15 +110,35 @@ export async function POST(request: Request) {
   const db = admin ?? supabase;
   if (!db) return NextResponse.json({ error: "Storage unavailable" }, { status: 503 });
 
-  const { data: member } = await db
-    .from("room_members")
-    .select("role")
-    .eq("room_id", roomId)
-    .eq("user_id", profile.id)
-    .maybeSingle();
+  const [{ data: ban }, { data: member }, { data: room }] = await Promise.all([
+    db
+      .from("room_bans")
+      .select("id")
+      .eq("room_id", roomId)
+      .eq("user_id", profile.id)
+      .maybeSingle(),
+    db
+      .from("room_members")
+      .select("role")
+      .eq("room_id", roomId)
+      .eq("user_id", profile.id)
+      .maybeSingle(),
+    db
+      .from("rooms")
+      .select("is_locked")
+      .eq("id", roomId)
+      .maybeSingle(),
+  ]);
 
-  if (!member) {
+  if (ban || !member || !room) {
     return NextResponse.json({ error: "Room membership required" }, { status: 403 });
+  }
+
+  if (!canDrawOnBoard(member.role as RoomRole, Boolean(room.is_locked))) {
+    return NextResponse.json(
+      { error: "You do not have permission to upload media to this board." },
+      { status: 403 }
+    );
   }
 
   const ext = EXT_BY_MIME[magicMime] ?? "png";

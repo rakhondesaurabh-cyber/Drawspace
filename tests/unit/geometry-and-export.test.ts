@@ -128,4 +128,47 @@ describe("SVG vector exporter", () => {
     expect(svg).toContain("Team &lt;Alpha&gt;");
     expect(svg).toContain("</svg>");
   });
+
+  it("omits image elements with unsafe script or SVG data URLs during export", () => {
+    const elements: BoardElement[] = [
+      {
+        id: "bad-img",
+        type: "image",
+        src: "javascript:alert(1)",
+        x: 10,
+        y: 10,
+        width: 100,
+        height: 100,
+        rotation: 0,
+        scaleX: 1,
+        scaleY: 1,
+        opacity: 1,
+        zIndex: 1,
+        groupId: null,
+        createdBy: "u1",
+        updatedAt: Date.now(),
+      },
+      {
+        id: "safe-img",
+        type: "sticker",
+        src: "/stickers/rocket.svg",
+        x: 20,
+        y: 20,
+        width: 80,
+        height: 80,
+        rotation: 0,
+        scaleX: 1,
+        scaleY: 1,
+        opacity: 1,
+        zIndex: 2,
+        groupId: null,
+        createdBy: "u1",
+        updatedAt: Date.now(),
+      },
+    ];
+
+    const svg = exportBoardToSvg(elements, "#09090b");
+    expect(svg).not.toContain("javascript:");
+    expect(svg).toContain('href="/stickers/rocket.svg"');
+  });
 });

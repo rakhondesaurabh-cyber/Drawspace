@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
-import { canManageRoomSettings, updateRoomSchema, type RoomRole } from "@drawspace/shared";
+import {
+  canManageRoomSettings,
+  isValidUuid,
+  updateRoomSchema,
+  type RoomRole,
+} from "@drawspace/shared";
 import { createClient, isSupabaseServerConfigured } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { notifyCollabRoomControl } from "@/lib/collab-admin";
@@ -13,6 +18,9 @@ export async function GET(
   }
 
   const { roomId } = await context.params;
+  if (!isValidUuid(roomId)) {
+    return NextResponse.json({ error: "Invalid roomId" }, { status: 400 });
+  }
   const supabase = await createClient();
   if (!supabase) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -24,14 +32,22 @@ export async function GET(
   const admin = createAdminClient();
   const db = admin ?? supabase;
 
-  const { data: member } = await db
-    .from("room_members")
-    .select("role")
-    .eq("room_id", roomId)
-    .eq("user_id", user.id)
-    .maybeSingle();
+  const [{ data: ban }, { data: member }] = await Promise.all([
+    db
+      .from("room_bans")
+      .select("id")
+      .eq("room_id", roomId)
+      .eq("user_id", user.id)
+      .maybeSingle(),
+    db
+      .from("room_members")
+      .select("role")
+      .eq("room_id", roomId)
+      .eq("user_id", user.id)
+      .maybeSingle(),
+  ]);
 
-  if (!member) {
+  if (ban || !member) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -63,6 +79,9 @@ export async function PATCH(
   }
 
   const { roomId } = await context.params;
+  if (!isValidUuid(roomId)) {
+    return NextResponse.json({ error: "Invalid roomId" }, { status: 400 });
+  }
   const supabase = await createClient();
   if (!supabase) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -140,6 +159,9 @@ export async function DELETE(
   }
 
   const { roomId } = await context.params;
+  if (!isValidUuid(roomId)) {
+    return NextResponse.json({ error: "Invalid roomId" }, { status: 400 });
+  }
   const supabase = await createClient();
   if (!supabase) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 

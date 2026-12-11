@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
-import type { RoomRole } from "@drawspace/shared";
+import { isValidUuid, type RoomRole } from "@drawspace/shared";
 import { createClient, isSupabaseServerConfigured } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getServerProfile } from "@/lib/auth-server";
 import { signCollabToken } from "@/lib/collab-jwt";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
   if (!isSupabaseServerConfigured()) {
@@ -18,10 +19,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  const rl = await checkRateLimit(`collab-token:${profile.id}`, 30, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json({ error: "Too many token requests" }, { status: 429 });
+  }
+
   const body = (await request.json().catch(() => null)) as { roomId?: string } | null;
   const roomId = body?.roomId?.trim();
-  if (!roomId) {
-    return NextResponse.json({ error: "roomId is required" }, { status: 400 });
+  if (!roomId || !isValidUuid(roomId)) {
+    return NextResponse.json({ error: "Valid roomId is required" }, { status: 400 });
   }
 
   const supabase = await createClient();

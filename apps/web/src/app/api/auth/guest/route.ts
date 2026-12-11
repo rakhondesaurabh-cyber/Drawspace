@@ -13,8 +13,12 @@ export async function POST(request: Request) {
     );
   }
 
-  const ip = request.headers.get("x-forwarded-for") ?? "local";
-  const rl = await checkRateLimit(`guest-auth:${ip}`, 20, 60_000);
+  const forwardedFor = request.headers.get("x-forwarded-for");
+  const clientIp =
+    request.headers.get("x-real-ip") ??
+    forwardedFor?.split(",").pop()?.trim() ??
+    "local";
+  const rl = await checkRateLimit(`guest-auth:${clientIp}`, 20, 60_000);
   if (!rl.allowed) {
     return NextResponse.json(
       { error: "Too many guest login attempts. Please wait a moment." },
@@ -36,6 +40,13 @@ export async function POST(request: Request) {
     return NextResponse.json(
       { error: "No active anonymous session found. Please retry." },
       { status: 401 }
+    );
+  }
+
+  if (!user.is_anonymous) {
+    return NextResponse.json(
+      { error: "Registered accounts must use /api/auth/profile." },
+      { status: 403 }
     );
   }
 

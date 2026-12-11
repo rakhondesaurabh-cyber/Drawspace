@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
-import { usernameSchema } from "@drawspace/shared";
+import { safeAvatarSchema, usernameSchema } from "@drawspace/shared";
 import { z } from "zod";
 import { createClient, isSupabaseServerConfigured } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { invalidateProfileCache } from "@/lib/auth-server";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 const profilePayloadSchema = z.object({
   username: usernameSchema,
-  avatarUrl: z.string().trim().max(300).nullable().optional(),
+  avatarUrl: safeAvatarSchema.nullable().optional(),
 });
 
 export async function POST(request: Request) {
@@ -31,6 +32,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  const rl = await checkRateLimit(`profile:${user.id}`, 15, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json({ error: "Too many profile updates" }, { status: 429 });
+  }
+
   const body = await request.json().catch(() => null);
   const parsed = profilePayloadSchema.safeParse(body);
   if (!parsed.success) {
@@ -44,21 +50,19 @@ export async function POST(request: Request) {
   const admin = createAdminClient();
   const lookupClient = admin ?? supabase;
 
-  if (!user.is_anonymous) {
-    const { data: conflict } = await lookupClient
-      .from("profiles")
-      .select("id")
-      .eq("is_guest", false)
-      .ilike("username", username)
-      .neq("id", user.id)
-      .maybeSingle();
+  const { data: conflict } = await lookupClient
+    .from("profiles")
+    .select("id")
+    .eq("is_guest", false)
+    .ilike("username", username)
+    .neq("id", user.id)
+    .maybeSingle();
 
-    if (conflict) {
-      return NextResponse.json(
-        { error: "That username is already claimed by another user." },
-        { status: 409 }
-      );
-    }
+  if (conflict) {
+    return NextResponse.json(
+      { error: "That username is already claimed by another user." },
+      { status: 409 }
+    );
   }
 
   const { data: profile, error } = await supabase

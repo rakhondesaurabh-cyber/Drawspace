@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   canModerateChat,
+  isValidUuid,
   sendChatMessageSchema,
   type ChatMessageDTO,
   type RoomRole,
@@ -21,6 +22,9 @@ export async function GET(
   }
 
   const { roomId } = await context.params;
+  if (!isValidUuid(roomId)) {
+    return NextResponse.json({ error: "Invalid roomId" }, { status: 400 });
+  }
   const profile = await getServerProfile();
   if (!profile) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -129,6 +133,9 @@ export async function POST(
   }
 
   const { roomId } = await context.params;
+  if (!isValidUuid(roomId)) {
+    return NextResponse.json({ error: "Invalid roomId" }, { status: 400 });
+  }
   const profile = await getServerProfile();
   if (!profile) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -240,10 +247,13 @@ export async function DELETE(
   }
 
   const { roomId } = await context.params;
+  if (!isValidUuid(roomId)) {
+    return NextResponse.json({ error: "Invalid roomId" }, { status: 400 });
+  }
   const { searchParams } = new URL(request.url);
   const messageId = searchParams.get("messageId");
-  if (!messageId) {
-    return NextResponse.json({ error: "messageId is required" }, { status: 400 });
+  if (!messageId || !isValidUuid(messageId)) {
+    return NextResponse.json({ error: "Valid messageId is required" }, { status: 400 });
   }
 
   const profile = await getServerProfile();
@@ -254,7 +264,13 @@ export async function DELETE(
   const db = admin ?? supabase;
   if (!db) return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
 
-  const [{ data: member }, { data: msg }] = await Promise.all([
+  const [{ data: ban }, { data: member }, { data: msg }] = await Promise.all([
+    db
+      .from("room_bans")
+      .select("id")
+      .eq("room_id", roomId)
+      .eq("user_id", profile.id)
+      .maybeSingle(),
     db
       .from("room_members")
       .select("role")
@@ -269,7 +285,7 @@ export async function DELETE(
       .maybeSingle(),
   ]);
 
-  if (!member || !msg) {
+  if (ban || !member || !msg) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
